@@ -1,42 +1,27 @@
-/*
- * Copyright (c) 2023 Trackunit Corporation
- *
- * SPDX-License-Identifier: Apache-2.0
- */
 
 #include <stdio.h>
-#include <zephyr/device.h>
-#include <zephyr/drivers/gnss.h>
+#include <nrf_modem.h>
+#include <modem/nrf_modem_lib.h>
+#include "gnss.h"
 #include <zephyr/logging/log.h>
+#include <zephyr/logging/log_ctrl.h> 
 
-#define GNSS_MODEM DEVICE_DT_GET(DT_ALIAS(gnss))
 
-LOG_MODULE_REGISTER(gnss_sample, CONFIG_GNSS_LOG_LEVEL);
+LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
 
-static void gnss_data_cb(const struct device *dev, const struct gnss_data *data)
-{
-	if (data->info.fix_status != GNSS_FIX_STATUS_NO_FIX) {
-		printf("Got a fix!\n");
+int main(void) {
+	LOG_INF("hello world!");
+	int err;
+	err = nrf_modem_lib_init();
+	if (err) {
+		LOG_ERR("Failed to initialize modem library, error: %d\n", err);
+		return -1;
 	}
-}
-GNSS_DATA_CALLBACK_DEFINE(GNSS_MODEM, gnss_data_cb);
-
-#if CONFIG_GNSS_SATELLITES
-static void gnss_satellites_cb(const struct device *dev, const struct gnss_satellite *satellites,
-			       uint16_t size)
-{
-	unsigned int tracked_count = 0;
-
-	for (unsigned int i = 0; i != size; ++i) {
-		tracked_count += satellites[i].is_tracked;
+	gnss_init_and_start();
+	while (true) {
+		gnss_process();
+		// k_sleep(K_SECONDS(60));  // Give time for log processing
+        LOG_PROCESS();  // Force log processing
+		k_sleep(K_MSEC(60));
 	}
-	printf("%u satellite%s reported (of which %u tracked)!\n",
-		size, size > 1 ? "s" : "", tracked_count);
-}
-#endif
-GNSS_SATELLITES_CALLBACK_DEFINE(GNSS_MODEM, gnss_satellites_cb);
-
-int main(void)
-{
-	return 0;
 }

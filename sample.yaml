@@ -2,11 +2,15 @@
 # SPDX-License-Identifier: Apache-2.0
 
 sample:
-  name: GNSS sample
+  name: Cellular IoT Fundamentals Course
 tests:
-  sample.drivers.gnss:
-    tags:
-      - drivers
-      - gnss
-    filter: dt_alias_exists("gnss")
-    depends_on: gnss
+  samples.cellular.fundamentals_course:
+    build_only: true
+    platform_allow: nrf9151dk_nrf9151_ns nrf9161dk_nrf9161_ns nrf9160dk_nrf9160_ns thingy91x_nrf9151_ns thingy91_nrf9160_ns
+    integration_platforms:
+      - nrf9151dk_nrf9151_ns
+      - nrf9161dk_nrf9161_ns
+      - nrf9160dk_nrf9160_ns
+      - thingy91x_nrf9151_ns
+      - thingy91_nrf9160_ns
+    tags: ci_build
