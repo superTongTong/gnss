@@ -3,7 +3,7 @@
 #include <modem/lte_lc.h>
 #include <nrf_modem_gnss.h>
 #include <modem/nrf_modem_lib.h>
-#include <modem/modem_info.h>
+// #include <modem/modem_info.h>
 
 static K_SEM_DEFINE(pvt_data_sem, 0, 1);
 
@@ -14,7 +14,7 @@ static void gnss_event_handler(int event)
 	switch (event) {
 		
 		case NRF_MODEM_GNSS_EVT_PVT:
-			printk("NRF_MODEM_GNSS_EVT_PVT:\n");
+			// printk("NRF_MODEM_GNSS_EVT_PVT:\n");
 			if (nrf_modem_gnss_read(&pvt_data, sizeof(pvt_data), NRF_MODEM_GNSS_DATA_PVT) != 0) {
 				printk("Error reading PVT data\n");
 			} else {
@@ -23,7 +23,9 @@ static void gnss_event_handler(int event)
 			break;
 
 		case NRF_MODEM_GNSS_EVT_FIX:
-			printk("NRF_MODEM_GNSS_EVT_FIX:\n");
+			printk("--------------------\n");
+			printk("      GNSS FIX      \n");
+			printk("--------------------\n");
 			break;
 
 		case NRF_MODEM_GNSS_EVT_NMEA:
@@ -51,13 +53,13 @@ int main(void)
 		printk("Failed initializing modem library, error: %d\n", err);
 	}
 
-	if ((err = modem_info_init())) {
-		printk("MODEM: Failed initializing modem info module, error: %d\n", err);
-	}
+	// if ((err = modem_info_init())) {
+	// 	printk("MODEM: Failed initializing modem info module, error: %d\n", err);
+	// }
 
-	if ((modem_info_string_get(MODEM_INFO_FW_VERSION, buf, 80) > 0)) {
-		printk("Modem FW Ver: %s\n",buf);
-	}
+	// if ((modem_info_string_get(MODEM_INFO_FW_VERSION, buf, 80) > 0)) {
+	// 	printk("Modem FW Ver: %s\n",buf);
+	// }
 
 	if ((err = lte_lc_func_mode_set(LTE_LC_FUNC_MODE_ACTIVATE_GNSS))) {
 		printk("Failed enabling GNSS Functional Mode, error: %d\n", err);
@@ -75,19 +77,18 @@ int main(void)
 	// Number of times to try for a fix
 	nrf_modem_gnss_fix_retry_set(0);
 
-	// By default, all NMEA strings are disabled.
-#ifdef NMEA
-	/* Enable all supported NMEA messages. */
-	uint16_t nmea_mask = 	NRF_MODEM_GNSS_NMEA_RMC_MASK |
-							NRF_MODEM_GNSS_NMEA_GGA_MASK |
-							NRF_MODEM_GNSS_NMEA_GLL_MASK |
-							NRF_MODEM_GNSS_NMEA_GSA_MASK |
-							NRF_MODEM_GNSS_NMEA_GSV_MASK;
 
-	if (nrf_modem_gnss_nmea_mask_set(nmea_mask) != 0) {
-		printk("Failed to set GNSS NMEA mask\n");
-	}
-#endif
+	// /* Enable all supported NMEA messages. */
+	// uint16_t nmea_mask = 	NRF_MODEM_GNSS_NMEA_RMC_MASK |
+	// 						NRF_MODEM_GNSS_NMEA_GGA_MASK |
+	// 						NRF_MODEM_GNSS_NMEA_GLL_MASK |
+	// 						NRF_MODEM_GNSS_NMEA_GSA_MASK |
+	// 						NRF_MODEM_GNSS_NMEA_GSV_MASK;
+
+	// if (nrf_modem_gnss_nmea_mask_set(nmea_mask) != 0) {
+	// 	printk("Failed to set GNSS NMEA mask\n");
+	// }
+
 
 	// Enable low accuracy mode
 	if ((err = nrf_modem_gnss_use_case_set(NRF_MODEM_GNSS_USE_CASE_LOW_ACCURACY))) {
@@ -112,21 +113,14 @@ int main(void)
 				printk("Latitude: %.06f Longitude: %.06f\n", pvt_data.latitude, pvt_data.longitude);
 			} else {
 				printk("No fix available\n keep searching...\n");
-				int found = 0;
+				
 				//int fix = 0;
 				for (int i = 0; i < NRF_MODEM_GNSS_MAX_SATELLITES; ++i) {
 					if (pvt_data.sv[i].sv > 0) {
 						printk("sv: %d, cn0: %d, signal: %d \n", pvt_data.sv[i].sv, pvt_data.sv[i].cn0, pvt_data.sv[i].signal);
-						found++;
-						//Print satelite number:
-						//printf("SV Number %d ", pvt_data.sv[i].sv);
-
-						//Flag is only set once we have a fix, and at that
-						//stage, this routine is no longer called.
-						//if (pvt_data.sv[i].flags & NRF_MODEM_GNSS_SV_FLAG_USED_IN_FIX) fix++;
 					}
 				}
-				// printk("Found %d SV\n",found);
+				
 			}
 		}
 	}
