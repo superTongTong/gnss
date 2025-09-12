@@ -1,0 +1,10 @@
+if SOC_NRF9151_LACA
+
+config BOARD_BUCKLE02_NRF9151
+	bool "sastasmart buckle v0.2 nrf9151"
+	depends on SOC_NRF9151_LACA
+
+config BOARD_BUCKLE02_NRF9151_NS
+	bool "sastasmart buckle v0.2 nrf9151 non-secure"
+
+endif # SOC_NRF9151_LACA

@@ -1,0 +1,8 @@
+/dts-v1/;
+#include "buckle02_nrf9151_common.dtsi"
+
+/ {
+    aliases {
+        uart-at-host = &uart2;
+    };
+};

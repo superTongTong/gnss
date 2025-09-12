@@ -1,0 +1,17 @@
+/dts-v1/;
+#include <nordic/nrf9151ns_laca.dtsi>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include "buckle02_nrf9151_common.dtsi"
+
+/ {
+	chosen {
+		zephyr,flash = &flash0;
+		zephyr,sram = &sram0_ns;
+		zephyr,code-partition = &slot0_ns_partition;
+	};
+};
+
+/* Disable UART1, because it is used by default in TF-M */
+&uart1 {
+	status = "disabled";
+};
