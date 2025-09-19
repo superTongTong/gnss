@@ -6,6 +6,8 @@ project(cellular_fundamentals)
 # NORDIC SDK APP START
 target_sources(app PRIVATE 
     src/main.c
+    src/mqtt.c
+    src/lte.c
     # src/gnss.c
     )
 # NORDIC SDK APP END
