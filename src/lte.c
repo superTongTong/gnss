@@ -6,6 +6,7 @@
 #include <zephyr/net/http/client.h>
 #include <zephyr/net/socket.h>
 #include <date_time.h>  
+#include <stdio.h>
 
 LOG_MODULE_REGISTER(LTE, LOG_LEVEL_INF);
 
@@ -22,34 +23,147 @@ static bool    m_connected_to_server = false;
 static bool    m_connected_to_lte    = false;
 static int     m_http_status         = 0;
 
+// Signal quality tracking
+static int16_t current_rsrp = 0;
+static int16_t current_rsrq = 0;
+
+static void request_signal_quality(void)
+{
+  int err;
+
+  // Request neighbor cell measurements (includes signal strength)
+  struct lte_lc_ncellmeas_params params = {0};
+  err = lte_lc_neighbor_cell_measurement(&params);
+  if (err)
+  {
+    LOG_WRN("Failed to request neighbor cell measurements: %d", err);
+  }
+  else
+  {
+    LOG_DBG("Neighbor cell measurement requested");
+  }
+}
+
 static void lte_handler(const struct lte_lc_evt *const evt) {
     switch (evt->type) {
         case LTE_LC_EVT_NW_REG_STATUS:
-            if ((evt->nw_reg_status != LTE_LC_NW_REG_REGISTERED_HOME) &&
-                (evt->nw_reg_status != LTE_LC_NW_REG_REGISTERED_ROAMING)) {
-
-                break;
+            // Log ALL registration status events, not just successful ones
+            LOG_INF("Network registration event received: %d", evt->nw_reg_status);
+            
+            switch (evt->nw_reg_status) {
+                case LTE_LC_NW_REG_NOT_REGISTERED:
+                    LOG_WRN("Registration status: Not registered, not searching");
+                    break;
+                case LTE_LC_NW_REG_REGISTERED_HOME:
+                    LOG_INF("Registration status: Registered (home network)");
+                    k_sem_give(&lte_connected);
+                    m_connected_to_lte = true;
+                    break;
+                case LTE_LC_NW_REG_SEARCHING:
+                    LOG_INF("Registration status: Searching for network...");
+                    break;
+                case LTE_LC_NW_REG_REGISTRATION_DENIED:
+                    LOG_ERR("Registration status: REGISTRATION DENIED by network");
+                    break;
+                case LTE_LC_NW_REG_UNKNOWN:
+                    LOG_WRN("Registration status: Unknown");
+                    break;
+                case LTE_LC_NW_REG_REGISTERED_ROAMING:
+                    LOG_INF("Registration status: Registered (roaming)");
+                    k_sem_give(&lte_connected);
+                    m_connected_to_lte = true;
+                    break;
+                case LTE_LC_NW_REG_UICC_FAIL:
+                    LOG_ERR("Registration status: UICC FAILURE (SIM card issue)");
+                    break;
+                default:
+                    LOG_WRN("Registration status: Unknown code %d", evt->nw_reg_status);
+                    break;
             }
-            LOG_INF("Network registration status: %s", evt->nw_reg_status == LTE_LC_NW_REG_REGISTERED_HOME ? "Connected - home network" : "Connected - roaming");
-            k_sem_give(&lte_connected);
-            m_connected_to_lte = true;
             break;
+            
+        case LTE_LC_EVT_PSM_UPDATE:
+            LOG_INF("PSM (Power Saving Mode) update received");
+            break;
+            
+        case LTE_LC_EVT_EDRX_UPDATE:
+            LOG_INF("eDRX (Extended Discontinuous Reception) update received");
+            break;
+            
         case LTE_LC_EVT_RRC_UPDATE:
             LOG_INF("RRC mode: %s", evt->rrc_mode == LTE_LC_RRC_MODE_CONNECTED ? "Connected" : "Idle");
             break;
+            
+        case LTE_LC_EVT_CELL_UPDATE:
+            LOG_INF("Cell info updated - ID: %d, TAC: %d", evt->cell.id, evt->cell.tac);
+            break;
+            
+        case LTE_LC_EVT_LTE_MODE_UPDATE:
+            LOG_INF("LTE mode update: %d", evt->lte_mode);
+            break;
+            
+        case LTE_LC_EVT_TAU_PRE_WARNING:
+            LOG_INF("TAU pre-warning received");
+            break;
+            
+        case LTE_LC_EVT_NEIGHBOR_CELL_MEAS:
+            LOG_INF("Neighbor cell measurement event received");
+
+            if (evt->cells_info.current_cell.id != LTE_LC_CELL_EUTRAN_ID_INVALID)
+            {
+            // Current cell information is available
+            current_rsrp = RSRP_IDX_TO_DBM(evt->cells_info.current_cell.rsrp);
+            current_rsrq = RSRQ_IDX_TO_DB(evt->cells_info.current_cell.rsrq);
+
+            LOG_INF("Current cell: ID=%d, RSRP=%d dBm, RSRQ=%d dB",
+                    evt->cells_info.current_cell.id,
+                    current_rsrp,
+                    current_rsrq);
+            }
+
+            if (evt->cells_info.ncells_count > 0)
+            {
+            // Neighboring cells information is available
+            LOG_INF("Found %d neighbor cells", evt->cells_info.ncells_count);
+
+            // for (int i = 0; i < evt->cells_info.ncells_count; i++)
+            // {
+            //     LOG_INF("Neighbor cell %d: PCI=%d, RSRP=%d dBm, RSRQ=%d dB",
+            //             i + 1,
+            //             evt->cells_info.neighbor_cells[i].phys_cell_id,
+            //             RSRP_IDX_TO_DBM(evt->cells_info.neighbor_cells[i].rsrp),
+            //             RSRQ_IDX_TO_DB(evt->cells_info.neighbor_cells[i].rsrq));
+            // }
+            }
+            break;
+            
         default:
+            LOG_INF("LTE event type: %d", evt->type);
             break;
     }
 }
 
 void lte_init(void) {
     int err;
+    char response[256];
     LOG_INF("Initializing modem library");
     err = nrf_modem_lib_init();
     if (err) {
         LOG_ERR("Failed to initialize the modem library, error: %d", err);
         return;
     }
+     // Wait for modem to be ready
+    k_sleep(K_SECONDS(1));
+    
+    // Set modem to full functionality
+    err = nrf_modem_at_cmd(response, sizeof(response), "AT+CFUN=1");
+    if (err == 0) {
+        LOG_INF("Modem full functionality set: %s", response);
+    } else {
+        LOG_ERR("Failed to set modem functionality: %d", err);
+    }
+    
+    LOG_INF("Modem initialization complete");
 }
 
 static void lte_connect_to_cellular(void) {
@@ -64,14 +178,20 @@ static void lte_connect_to_cellular(void) {
         LOG_ERR("Error in lte_lc_connect_async, error: %d", err);
         return;
     }
-
-    k_sem_take(&lte_connected, K_FOREVER);
-    LOG_INF("Connected LTE network");
+    
+    LOG_INF("Waiting for LTE connection (timeout: 120 seconds)...");
+    err = k_sem_take(&lte_connected, K_SECONDS(120));
+    
+    if (err == 0) {
+        LOG_INF("Connected to LTE network successfully");
+    } else {
+        LOG_ERR("LTE connection timeout after 120 seconds");
+    }
 }
 
 static void lte_disconnect_from_cellular(void) {
     LOG_INF("Disconnecting from LTE network");
-    int err            = lte_lc_power_off();
+    lte_lc_power_off();
     m_connected_to_lte = false;
 }
 
@@ -209,13 +329,9 @@ int lte_send_data(const void *request, size_t size, bool disconnect) {
     return result;
 }
 
-void lte_obtain_time(void) {
-
-    lte_connect_to_cellular();
-    while (!date_time_is_valid()) {
-        LOG_INF("Waiting for time");
-        k_msleep(100);
-    }
-    LOG_INF("Disconnecting from cellular");
-    lte_disconnect_from_cellular();
-}
+void lte_check_signal_quality(void) {
+    lte_connect_to_cellular(); 
+    // Request measurement
+    request_signal_quality();
+    
+};

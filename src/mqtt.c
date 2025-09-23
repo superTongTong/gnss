@@ -1,6 +1,7 @@
 #include "mqtt.h"
 #include <zephyr/net/mqtt.h>
 #include <zephyr/net/socket.h>
+#include <nrf_modem_at.h>
 
 LOG_MODULE_REGISTER(MQTT, LOG_LEVEL_INF);
 
@@ -81,17 +82,51 @@ static void mqtt_evt_handler(struct mqtt_client *const client, const struct mqtt
 }
 
 static int broker_init(void) {
-    int              err;
+        int              err;
     struct addrinfo *result;
     struct addrinfo *addr;
     struct addrinfo  hints = {
          .ai_family   = AF_INET,
          .ai_socktype = SOCK_STREAM};
 
-    err = getaddrinfo(MQTT_BROKER_HOSTNAME, NULL, &hints, &result);
-    if (err) {
-        LOG_ERR("getaddrinfo failed: %d", err);
-        return -ECHILD;
+    LOG_INF("Resolving hostname: %s", MQTT_BROKER_HOSTNAME);
+
+    // Try DNS resolution with retries
+    for (int retry = 0; retry < 5; retry++) {
+        LOG_INF("DNS resolution attempt %d/5", retry + 1);
+        
+        err = getaddrinfo(MQTT_BROKER_HOSTNAME, NULL, &hints, &result);
+        if (err == 0) {
+            LOG_INF("DNS resolution successful");
+            break;
+        }
+        
+        LOG_WRN("getaddrinfo failed: %d", err);
+        
+        // Print specific error meaning
+        switch (err) {
+            case -EAGAIN:
+                LOG_WRN("DNS temporary failure (EAGAIN) - retrying...");
+                break;
+            case -ENOENT:
+                LOG_WRN("Hostname not found - check if %s is correct", MQTT_BROKER_HOSTNAME);
+                break;
+            case -ENOMEM:
+                LOG_ERR("Memory allocation failure");
+                return err;
+            default:
+                LOG_WRN("DNS error: %d - retrying...", err);
+                break;
+        }
+        
+        if (retry < 4) {
+            k_sleep(K_SECONDS(3)); // Wait before retry
+        }
+    }
+    
+    if (err != 0) {
+        LOG_ERR("DNS resolution failed after 5 attempts: %d", err);
+        return err;
     }
 
     addr = result;
@@ -129,16 +164,20 @@ static int broker_init(void) {
 
 void mqtt_init(void) {
     int err;
-    /* Initializes the client instance. */
-    mqtt_client_init(&client_ctx);
+    
+    LOG_INF("Initializing MQTT client...");
 
     /* Resolves the configured hostname and initializes the MQTT broker structure */
     err = broker_init();
     if (err) {
-        LOG_ERR("Failed to initialize broker connection");
+        LOG_ERR("Failed to initialize broker connection: %d", err);
         return;
     }
 
+    /* Wait a bit to ensure network is ready */
+    k_sleep(K_SECONDS(2));
+    
+    /* Initializes the client instance. */
     mqtt_client_init(&client_ctx);
 
     /* MQTT client configuration */
@@ -163,6 +202,7 @@ void mqtt_init(void) {
         return;
     }
 
+    /* Wait for connection to complete */
     fds[0].fd     = client_ctx.transport.tcp.sock;
     fds[0].events = ZSOCK_POLLIN;
     poll(fds, 1, 5000);
